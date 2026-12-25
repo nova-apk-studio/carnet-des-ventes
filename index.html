@@ -19,6 +19,7 @@
       <label class="field"><span>Vente</span><select id="saleSelect"></select></label>
       <p id="saleInfo" class="sale-info"></p>
       <nav class="mast-actions">
+        <button id="btnLive" class="btn solid">Mode Live</button>
         <button id="btnSummary" class="btn">Synthèse</button>
         <button id="btnSettings" class="btn">Réglages</button>
       </nav>
@@ -47,6 +48,22 @@
   </div>
 
   <main id="grid"></main>
+
+  <div id="live" class="live" hidden aria-label="Mode Live">
+    <div class="live-bar">
+      <form id="liveJump"><input name="lot" inputmode="numeric" placeholder="Lot n°" aria-label="Aller au lot"><button class="btn">Aller</button></form>
+      <label>Mise max. <select id="liveMode"><option value="auto">Automatique</option><option value="manuel">Mon budget</option></select></label>
+      <label class="check"><input type="checkbox" id="liveOnline"> Enchère en ligne (frais live)</label>
+      <label class="check"><input type="checkbox" id="liveFav"> Favoris seuls</label>
+      <button id="liveClose" class="btn">Quitter</button>
+    </div>
+    <div id="liveScroll" class="live-scroll"><div id="liveBody" class="live-body"></div></div>
+    <div class="live-nav">
+      <button id="livePrev" class="btn">‹ Précédent</button>
+      <span id="liveCount"></span>
+      <button id="liveNext" class="btn solid">Suivant ›</button>
+    </div>
+  </div>
 
   <div id="lotModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Fiche du lot">
     <div class="sheet lot-sheet">

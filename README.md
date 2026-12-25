@@ -44,3 +44,11 @@ Dans la fiche d'un lot, les boutons ouvrent l'assistant avec la question prépar
 ## Si la collecte s'arrête
 
 Le robot (`scripts/update.ps1`) lit les pages publiques de creditmunicipal.fr et les cours de rachat de changevivienne.com, sans les adresses interdites par leur `robots.txt`. Si l'un des sites change de présentation, les anciennes données sont conservées et la date « Dernière collecte » ou celle des cours cesse d'avancer.
+
+## Mode Live
+
+Bouton « Mode Live » : les lots dans l'ordre de la vente, avec Précédent / Suivant (ou flèches du clavier) et un champ « Lot n° ».
+Saisissez l'enchère en cours : le cadre est vert (rentable), ambre (limite) ou rouge (non rentable).
+
+- **Automatique** : la mise maximale suit le cours de rachat du jour, moins les frais et votre marge.
+- **Mon budget** : elle part de votre prix au gramme (Réglages, ou « Corriger / annoter » pour un lot).
