@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Le Carnet des Ventes</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <p class="kicker">Hôtel des ventes · Crédit Municipal de Paris</p>
+    <h1>Le Carnet des Ventes</h1>
+    <div class="rule"><span>◆</span></div>
+    <div class="mast-row">
+      <label class="field"><span>Vente</span><select id="saleSelect"></select></label>
+      <p id="saleInfo" class="sale-info"></p>
+      <nav class="mast-actions">
+        <button id="btnSummary" class="btn">Synthèse</button>
+        <button id="btnSettings" class="btn">Réglages</button>
+      </nav>
+    </div>
+    <div id="prices" class="prices"></div>
+  </header>
+
+  <div class="toolbar">
+    <div id="chips" class="chips" role="group" aria-label="Catégories"></div>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Rechercher : Cartier, saphir, 214…" aria-label="Rechercher">
+      <select id="sort" aria-label="Trier">
+        <option value="category">Trier : catégorie</option>
+        <option value="lot">Numéro de lot</option>
+        <option value="deal">Meilleures affaires</option>
+        <option value="perg">Prix au gramme croissant</option>
+        <option value="weight">Poids d’or décroissant</option>
+        <option value="estasc">Estimation croissante</option>
+        <option value="estdesc">Estimation décroissante</option>
+        <option value="review">À vérifier d’abord</option>
+      </select>
+      <label class="check"><input type="checkbox" id="fReview"> À vérifier</label>
+      <label class="check"><input type="checkbox" id="fFav"> Mes favoris</label>
+      <label class="check"><input type="checkbox" id="fDeal"> Sous la valeur de fonte</label>
+    </div>
+  </div>
+
+  <main id="grid"></main>
+
+  <div id="lotModal" class="modal" hidden role="dialog" aria-modal="true" aria-label="Fiche du lot">
+    <div class="sheet lot-sheet">
+      <div class="gallery">
+        <div id="viewer" class="viewer">
+          <img id="viewerImg" alt="" draggable="false" referrerpolicy="no-referrer">
+          <p id="viewerEmpty" hidden>Aucune photo publiée pour ce lot</p>
+          <div class="viewer-tools">
+            <button data-zoom="out" title="Dézoomer (-)">−</button>
+            <span id="zoomLevel"></span>
+            <button data-zoom="in" title="Zoomer (+)">+</button>
+            <button data-zoom="fit" title="Ajuster (0)">Ajuster</button>
+            <button data-zoom="full" title="Plein écran (F)">⛶</button>
+          </div>
+        </div>
+        <div id="thumbs" class="thumbs"></div>
+      </div>
+      <div id="lotBody" class="lot-body"></div>
+      <button class="close" data-close aria-label="Fermer">×</button>
+    </div>
+  </div>
+
+  <div id="panel" class="modal" hidden role="dialog" aria-modal="true">
+    <div class="sheet panel-sheet">
+      <div id="panelBody"></div>
+      <button class="close" data-close aria-label="Fermer">×</button>
+    </div>
+  </div>
+
+  <footer>
+    <p>Les poids d’or sont des <em>estimations</em> calculées à partir du texte du catalogue. Seule la pesée à l’exposition fait foi.</p>
+    <p id="updated"></p>
+  </footer>
+
+  <script src="js/engine.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
