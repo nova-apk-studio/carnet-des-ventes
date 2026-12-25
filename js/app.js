@@ -293,6 +293,8 @@
         <summary>Corriger / annoter</summary>
         <form id="editForm" class="form">
           <label class="wide">Catégorie<select name="category"><option value="">Automatique (${esc(a.category)})</option>${Engine.CATEGORIES.map(c => `<option ${u.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          ${a.gross ? `<label class="wide">Pierres, perles et autres éléments non-or (g)<input name="stones" type="number" min="0" step="0.01" value="${u.stones ?? ''}" placeholder="retiré automatiquement : ${nf(Math.max(0, a.gross - a.gold.reduce((t, g) => t + g.mid, 0)), 2)}"></label>
+          <p id="stonesHelp" class="wide"><small>Or = poids brut (${nf(a.gross, 2)} g) moins ce poids. Les cases ci-dessous se remplissent seules. 1 carat de pierre = 0,2 g.</small></p>` : ''}
           ${KARATS.map(k => `<label>Or ${k}K (g)<input name="w${k}" type="number" min="0" step="0.01" value="${w(k)}" placeholder="${nf((a.gold.filter(g => g.karat === k).reduce((t, g) => t + g.mid, 0)), 2)}"></label>`).join('')}
           <label>Mon budget max (€/g)<input name="maxG" type="number" min="0" step="0.5" value="${u.maxG ?? ''}" placeholder="${esc(settings().maxG || '—')}"></label>
           <label class="wide">Notes (exposition, pesée…)<textarea name="note" rows="2">${esc(u.note || '')}</textarea></label>
@@ -383,8 +385,26 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     if (!found.length) return say('La réponse ne donne aucun poids d’or : il n’y a rien à reporter.');
     if (Engine.CATEGORIES.includes(data.categorie)) form.category.value = data.categorie;
     if (data.commentaire) form.note.value = [form.note.value, 'Relecture IA : ' + String(data.commentaire).slice(0, 300)].filter(Boolean).join('\n');
+    if (form.stones) form.stones.value = '';
     form.closest('details').open = true;
     say(`Lu dans la réponse : ${found.join(', ')}.<br>L’application estimait ${gr(currentLot().weight.mid)}.<br><button class="btn solid" type="submit" form="editForm">Enregistrer ces poids</button>`, true);
+  }
+
+  // Poids des pierres saisi : or = brut − pierres, réparti entre les titres comme l’estimation automatique.
+  function applyStones() {
+    const form = $('#editForm'), a = currentLot().a, help = $('#stonesHelp');
+    const say = text => { help.innerHTML = `<small>${text}</small>`; };
+    const clear = () => KARATS.forEach(k => { form['w' + k].value = ''; });
+    if (form.stones.value === '') { clear(); return say('Champ vide : l’estimation automatique s’applique.'); }
+    const stones = Number(form.stones.value), net = a.gross - stones;
+    if (!(stones >= 0) || net <= 0) { clear(); return say(`Ce poids doit être inférieur au poids brut (${nf(a.gross, 2)} g).`); }
+    const share = {};
+    a.gold.forEach(g => { share[g.karat] = (share[g.karat] || 0) + g.mid; });
+    const total = Object.values(share).reduce((x, y) => x + y, 0), found = Object.keys(share).filter(k => share[k] > 0);
+    if (!total) return say('L’application n’a trouvé aucun or dans ce lot : saisissez le poids dans la case du bon titre.');
+    clear();
+    found.forEach(k => { form['w' + k].value = Math.round(net * share[k] / total * 100) / 100; });
+    say(`Or : ${nf(a.gross, 2)} − ${nf(stones, 2)} = <b>${nf(net, 2)} g</b>${found.length > 1 ? ', réparti entre les titres comme l’estimation automatique (modifiable)' : ''}. Touchez « Enregistrer ».`);
   }
 
   function marketSection(l) {
@@ -925,9 +945,9 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       const same = userOf(currentLot()).status === t.dataset.status;
       patchUser({ status: same ? undefined : t.dataset.status, bid: same ? undefined : Number($('#bid').value) });
       renderLot(false);
-    } else if (t.hasAttribute('data-reset')) { patchUser({ category: undefined, weights: undefined }); renderLot(false); }
+    } else if (t.hasAttribute('data-reset')) { patchUser({ category: undefined, weights: undefined, stones: undefined }); renderLot(false); }
   });
-  $('#lotModal').addEventListener('input', e => { if (e.target.id === 'bid') updateBid(); });
+  $('#lotModal').addEventListener('input', e => { if (e.target.id === 'bid') updateBid(); if (e.target.name === 'stones') applyStones(); });
   $('#lotModal').addEventListener('submit', e => {
     e.preventDefault();
     if (e.target.id === 'marketForm') {
@@ -937,7 +957,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     const d = new FormData(e.target), weights = {};
     let any = false;
     KARATS.forEach(k => { const v = d.get('w' + k); if (v !== '' && v != null) { weights[k] = Number(v); any = true; } });
-    patchUser({ category: d.get('category'), weights: any ? weights : undefined, maxG: d.get('maxG'), note: d.get('note').trim() });
+    patchUser({ category: d.get('category'), weights: any ? weights : undefined, stones: any && d.get('stones') ? Number(d.get('stones')) : undefined, maxG: d.get('maxG'), note: d.get('note').trim() });
     renderLot(false);
   });
 
