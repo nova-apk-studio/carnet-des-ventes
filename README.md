@@ -45,6 +45,14 @@ Dans la fiche d'un lot, les boutons ouvrent l'assistant avec la question prépar
 
 Le robot (`scripts/update.ps1`) lit les pages publiques de creditmunicipal.fr et les cours de rachat de changevivienne.com, sans les adresses interdites par leur `robots.txt`. Si l'un des sites change de présentation, les anciennes données sont conservées et la date « Dernière collecte » ou celle des cours cesse d'avancer.
 
+## Installer sur le téléphone
+
+Ouvrir le site en ligne, puis :
+- Android (Chrome) : menu ⋮ > « Installer l'application » ou « Ajouter à l'écran d'accueil ».
+- iPhone (Safari) : bouton Partager > « Sur l'écran d'accueil ».
+
+Une connexion Internet reste nécessaire. Sur iPhone, l'application installée garde ses saisies à part de Safari.
+
 ## Mode Live
 
 Bouton « Mode Live » : les lots dans l'ordre de la vente, avec Précédent / Suivant (ou flèches du clavier) et un champ « Lot n° ».
