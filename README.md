@@ -52,3 +52,10 @@ Saisissez l'enchère en cours : le cadre est vert (rentable), ambre (limite) ou 
 
 - **Automatique** : la mise maximale suit le cours de rachat du jour, moins les frais et votre marge.
 - **Mon budget** : elle part de votre prix au gramme (Réglages, ou « Corriger / annoter » pour un lot).
+
+## Mise à jour des cours
+
+Dans Réglages :
+
+- **Automatique** : cours relevés chaque jour sur changevivienne.com.
+- **Semi-automatique** : choisissez un site, ouvrez-le, copiez la page, collez-la ; les tarifs lus sont proposés et ne s'appliquent qu'après votre validation. Vous pouvez ajouter d'autres sites.
