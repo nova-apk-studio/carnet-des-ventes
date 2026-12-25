@@ -118,6 +118,8 @@
     const own = settings().gold;
     $('#prices').innerHTML = KARATS.map(k => `<span>Or ${k}K<b>${nf(goldPrice(k), 2)} €/g</b>${own[k] ? ' *' : ''}</span>`).join('') +
       `<span>Argent<b>${nf(prices.silver, 2)} €/g</b></span>`;
+    const src = settings().goldSource;
+    if (src) $('#prices').insertAdjacentHTML('beforeend', `<span>Cours ${esc(src.name)} du ${new Date(src.date).toLocaleDateString('fr-FR')}</span>`);
     $('#prices').title = 'Rachat : ' + (prices.source || '') + ' — ' + (prices.updated ? new Date(prices.updated).toLocaleString('fr-FR') : '') + ' (* = saisi par vous)';
   }
 
@@ -591,10 +593,122 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       <div class="actions"><button class="btn solid" data-csv>Exporter vers Excel (CSV)</button></div>`);
   }
 
+  /* ---------- mise à jour des cours : automatique, ou relevée par vous sur un site ---------- */
+  const SITES = [
+    { name: 'Change Vivienne (source automatique)', url: 'https://www.changevivienne.com/rachat-bijoux' },
+    { name: 'Monnaies d’Or', url: 'https://monnaiesdor.com/bijoux-or/' },
+    { name: 'Anthéor Paris', url: 'https://www.antheor-paris.fr/rachat-or-paris/' },
+    { name: 'Euro Pièce d’Or', url: 'https://europiecedor.fr/prix-gramme-or/' }
+  ];
+  const allSites = () => SITES.concat([].concat(store.sites || []).filter(s => /^https?:\/\//i.test(s.url)));
+  const rates = { semi: false, site: 0, found: {}, message: '' };
+
+  // Lit les tarifs au gramme dans le texte copié d'un site. Rien n'est appliqué sans votre accord.
+  function readRates(text) {
+    const found = {}, clean = text.replace(/[\u00a0\u202f]/g, ' ');
+    const price = v => Number(v.replace(',', '.'));
+    // tableau sans libellés (Change Vivienne) : cinq prix croissants sous « CARAT »
+    if (/^\s*CARAT\s*$/m.test(clean)) {
+      const list = (clean.split(/^\s*CARAT\s*$/m)[1].match(/^\s*\d{1,3}[.,]\d{2} ?€\s*$/gm) || []).map(v => price(v.replace('€', '').trim())).filter(v => v > 0);
+      if (list.length >= 5 && list.slice(0, 5).every((v, i, a) => !i || v > a[i - 1])) { KARATS.forEach((k, i) => { found[k] = list[i]; }); return found; }
+    }
+    const labels = [...clean.matchAll(/\b(9|14|18|22|24) ?(?:carats?\b|ct\b|k\b)/gi)];
+    labels.forEach((m, i) => {
+      const k = Number(m[1]);
+      if (found[k]) return;
+      const next = labels.slice(i + 1).find(x => Number(x[1]) !== k);
+      const after = clean.slice(m.index + m[0].length, Math.min(next ? next.index : clean.length, m.index + 100));
+      const p = /(?<![\d.,])(\d{1,3}(?:[.,]\d{1,3})?) ?€(?! ?\/ ?kg)/.exec(after);
+      if (p && price(p[1]) >= 5 && price(p[1]) <= 250) found[k] = price(p[1]);
+    });
+    return found;
+  }
+
+  function ratesSection() {
+    const s = settings(), sites = allSites(), site = sites[rates.site] || sites[0];
+    const forced = KARATS.some(k => s.gold[k]);
+    const now = forced
+      ? `Cours utilisés : ${s.goldSource ? `${esc(s.goldSource.name)}, relevés le ${new Date(s.goldSource.date).toLocaleDateString('fr-FR')}` : 'saisis par vous'}. Ils ne changent pas tant que vous ne les mettez pas à jour.`
+      : `Cours utilisés : ${esc(prices.source || 'collecte automatique')}, relevés le ${new Date(prices.updated).toLocaleString('fr-FR')}.`;
+    return `<div class="section"><h3>Mise à jour des cours de l’or</h3>
+      <div class="actions"><button class="btn ${!rates.semi && !forced ? 'solid' : ''}" data-rates="auto">Mise à jour automatique</button>
+        <button class="btn ${rates.semi ? 'solid' : ''}" data-rates="semi">Semi-automatique</button></div>
+      <p><small>${now}</small></p>
+      ${rates.message ? `<p class="verdict" role="status">${esc(rates.message)}</p>` : ''}
+      ${rates.semi ? `
+      <div class="form">
+        <label class="wide">Site de rachat<select id="rateSite">${sites.map((x, i) => `<option value="${i}" ${x === site ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+        <div class="wide actions"><a class="btn" href="${esc(site.url)}" target="_blank" rel="noopener noreferrer">1. Ouvrir le site</a>${rates.site >= SITES.length ? '<button class="btn" type="button" data-rates="remove">Retirer ce site</button>' : ''}</div>
+        <label class="wide">2. Sur le site : tout sélectionner (Ctrl+A), copier (Ctrl+C), puis coller ici<textarea id="ratePaste" rows="3"></textarea></label>
+        <div class="wide actions"><button class="btn" type="button" data-rates="read">3. Lire les tarifs</button></div>
+        ${KARATS.map(k => `<label>Or ${k}K (€/g)<input id="rate${k}" type="number" min="0" step="0.01" value="${rates.found[k] ?? ''}" placeholder="${nf(prices.gold[k], 2)}"></label>`).join('')}
+        <div class="wide actions"><button class="btn solid" type="button" data-rates="apply">4. Utiliser ces cours</button></div>
+      </div>
+      <details class="section"><summary>Ajouter un autre site</summary>
+        <div class="form">
+          <label>Nom<input id="siteName" maxlength="60"></label>
+          <label>Adresse (https://…)<input id="siteUrl" type="url"></label>
+          <div class="wide actions"><button class="btn" type="button" data-rates="add">Ajouter à la liste</button></div>
+        </div>
+      </details>` : ''}
+    </div>`;
+  }
+
+  function redrawRates(message) {
+    rates.message = message || '';
+    const top = $('.panel-sheet').scrollTop;
+    settingsPanel();
+    $('.panel-sheet').scrollTop = top;
+  }
+
+  async function ratesAction(action) {
+    rates.message = '';
+    if (action === 'auto') {
+      rates.semi = false; rates.found = {};
+      store.settings = Object.assign({}, store.settings, { gold: {}, goldSource: undefined });
+      let message = 'Cours automatiques à jour.';
+      try { [index, prices] = await Promise.all([getJson('data/index.json'), getJson('data/prices.json')]); }
+      catch (e) { message = 'Impossible de lire les derniers cours : vérifiez la connexion.'; }
+      save(); renderPrices(); if (sale) refresh();
+      return redrawRates(message);
+    }
+    if (action === 'semi') { rates.semi = !rates.semi; return redrawRates(); }
+    if (action === 'read') {
+      const found = readRates($('#ratePaste').value), n = Object.keys(found).length;
+      rates.found = found;
+      const far = KARATS.filter(k => found[k] && prices.gold[k] && Math.abs(found[k] / prices.gold[k] - 1) > .25);
+      return redrawRates(!n ? 'Aucun tarif reconnu : saisissez-les à la main dans les cases.' : far.length ? `${n} tarif(s) lu(s). Vérifiez ${far.map(k => k + 'K').join(', ')} : très différent du cours automatique.` : `${n} tarif(s) lu(s) : comparez avec le site avant de valider.`);
+    }
+    if (action === 'apply') {
+      const gold = {};
+      KARATS.forEach(k => { const v = Number($('#rate' + k).value); if (v > 0) gold[k] = v; });
+      if (!Object.keys(gold).length) return redrawRates('Aucun cours saisi.');
+      rates.found = gold;
+      store.settings = Object.assign({}, store.settings, { gold, goldSource: { name: allSites()[rates.site].name, date: new Date().toISOString() } });
+      save(); renderPrices(); if (sale) refresh();
+      const missing = KARATS.filter(k => !gold[k]);
+      return redrawRates('Cours appliqués.' + (missing.length ? ` Restent automatiques : ${missing.map(k => k + 'K').join(', ')}.` : ''));
+    }
+    if (action === 'add') {
+      const name = $('#siteName').value.trim(), url = $('#siteUrl').value.trim();
+      if (!name || !/^https?:\/\/[^\s]+\.[^\s]+$/i.test(url)) return redrawRates('Indiquez un nom et une adresse commençant par https://');
+      store.sites = [].concat(store.sites || [], { name, url });
+      rates.site = allSites().length - 1; rates.found = {};
+      save(); return redrawRates('Site ajouté.');
+    }
+    if (action === 'remove') {
+      store.sites = [].concat(store.sites || []).filter(x => x.url !== allSites()[rates.site].url);
+      rates.site = 0; rates.found = {};
+      save(); return redrawRates('Site retiré.');
+    }
+  }
+
   function settingsPanel() {
     const s = settings();
     const f = (name, label, value, ph = '') => `<label>${label}<input name="${name}" type="number" step="any" min="0" value="${value ?? ''}" placeholder="${ph}"></label>`;
     showPanel(`<h2>Réglages</h2>
+      ${ratesSection()}
+      <div class="section"><h3>Frais, budget et cours forcés</h3></div>
       <form id="settingsForm" class="form">
         ${f('fees', 'Frais acheteur (%)', s.fees)}${f('liveFee', 'Frais live (%)', s.liveFee)}
         <label>Enchère en live ?<select name="live"><option value="">Non</option><option value="1" ${s.live ? 'selected' : ''}>Oui</option></select></label>
@@ -690,15 +804,18 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   });
 
   $('#panel').addEventListener('click', e => {
+    const r = e.target.closest('[data-rates]');
+    if (r) ratesAction(r.dataset.rates);
     if (e.target.closest('[data-csv]')) exportCsv();
     if (e.target.closest('[data-export]')) download('carnet_des_ventes_mes_donnees.json', JSON.stringify(store, null, 1), 'application/json');
   });
   $('#panel').addEventListener('change', async e => {
+    if (e.target.id === 'rateSite') { rates.site = Number(e.target.value); rates.found = {}; return redrawRates(); }
     if (e.target.id !== 'importFile' || !e.target.files[0]) return;
     try {
       const data = JSON.parse(await e.target.files[0].text());
       if (!data || typeof data.lots !== 'object') throw new Error('format');
-      store = { lots: Object.assign({}, store.lots, data.lots), settings: Object.assign({}, store.settings, data.settings) };
+      store = { lots: Object.assign({}, store.lots, data.lots), settings: Object.assign({}, store.settings, data.settings), sites: [...new Map([].concat(store.sites || [], data.sites || []).map(x => [x.url, x])).values()] };
       save(); renderPrices(); if (sale) refresh(); closeModals();
     } catch (err) { alert('Ce fichier n’est pas une sauvegarde du Carnet.'); }
   });
@@ -709,6 +826,8 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     KARATS.forEach(k => { if (d.get('g' + k)) s.gold[k] = Number(d.get('g' + k)); });
     s.live = !!d.get('live');
     s.budgetMode = d.get('budgetMode');
+    // la provenance des cours reste affichée tant qu'ils n'ont pas été retouchés
+    if (JSON.stringify(s.gold) === JSON.stringify(settings().gold)) s.goldSource = settings().goldSource;
     store.settings = s;
     save(); renderPrices(); if (sale) refresh(); closeModals();
   });
