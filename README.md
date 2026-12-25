@@ -59,3 +59,5 @@ Dans Réglages :
 
 - **Automatique** : cours relevés chaque jour sur changevivienne.com.
 - **Semi-automatique** : choisissez un site, ouvrez-le, copiez la page, collez-la ; les tarifs lus sont proposés et ne s'appliquent qu'après votre validation. Vous pouvez ajouter d'autres sites.
+
+Pièces et lingots : le robot relève leur cours de rachat sur changevivienne.com et acheter-or-argent.fr et garde le plus bas. Les bijoux au titre suivent changevivienne.com (l'autre site ne les cote pas).
