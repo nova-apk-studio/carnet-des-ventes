@@ -946,6 +946,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   $('#livePrev').addEventListener('click', () => liveStep(-1));
   $('#liveNext').addEventListener('click', () => liveStep(1));
   $('#liveClose').addEventListener('click', closeLive);
+  $('#liveFirst').addEventListener('click', () => { const first = liveList()[0]; if (first) { live.n = first.n; renderLive(); } });
   $('#liveFav').addEventListener('change', e => {
     if (e.target.checked && !lots.some(l => l.u.fav)) { e.target.checked = false; alert('Aucun favori dans cette vente.'); return; }
     store.liveFav = e.target.checked; save();
