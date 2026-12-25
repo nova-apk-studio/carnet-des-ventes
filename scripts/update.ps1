@@ -182,9 +182,26 @@ function Find-Sales {
         $p = $parts[$i]
         $title = ConvertTo-Text ([regex]::Match($p, '(?s)<div class="card__title">\s*<h2[^>]*>(.*?)</h2>').Groups[1].Value)
         $code = [regex]::Match($p, 'catalogue-des-ventes/(?:ventes-passees/)?(\d{9})/').Groups[1].Value
-        if ($code -and $title -match "BIJOU|MONNAIE|\bD\s*\W\s*OR\b") { $found += $code }
+        if ($code -and $title -match "BIJOU|MONNAIE|JOAILL|HORLOG|MONTRE|MAROQUIN|HERMES|VUITTON|CHANEL|\bD\s*\W\s*OR\b") { $found += $code }
     }
     return @($found | Select-Object -Unique)
+}
+
+# Dernieres ventes passees d'objets de marque : leurs adjudications servent de references de prix.
+function Find-References {
+    $html = Get-Page "$catalog/resultat-des-ventes/"
+    if (-not $html) { return @() }
+    $rx = 'catalogue-des-ventes/(?:ventes-passees/)?(\d{9})/"[^>]*>\s*([^<]{3,60})<'
+    $seen = @{}; $found = @()
+    foreach ($m in [regex]::Matches($html, $rx)) {
+        $code = $m.Groups[1].Value; $title = $m.Groups[2].Value
+        $type = [regex]::Match($title, 'JOAILL|HORLOG|MAROQUIN|HERMES|VUITTON|CHANEL').Value
+        if (-not $type -or $seen.ContainsKey($code)) { continue }
+        $seen[$code] = 1
+        if (-not $seen.ContainsKey($type)) { $seen[$type] = 0 }
+        if ($seen[$type] -lt 2) { $seen[$type]++; $found += $code }
+    }
+    return $found
 }
 
 function Get-SaleRoot([string]$code) {
@@ -303,7 +320,7 @@ if (-not $PricesOnly) {
         foreach ($c in $Sales) { Update-Sale $c $true }
     } else {
         $known = @(Get-ChildItem -LiteralPath $salesDir -Filter '*.json' | ForEach-Object { $_.BaseName })
-        $codes = @(@(Find-Sales) + $known | Select-Object -Unique)
+        $codes = @(@(Find-Sales) + @(Find-References) + $known | Select-Object -Unique)
         Write-Host "Ventes a verifier : $($codes -join ', ')"
         foreach ($c in $codes) {
             try { Update-Sale $c $false } catch { Write-Warning "Vente $c : $($_.Exception.Message)" }
