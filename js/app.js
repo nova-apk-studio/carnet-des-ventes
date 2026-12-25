@@ -242,7 +242,7 @@
         <div id="bidResult"></div>
         <div class="actions">
           <button class="btn ${u.status === 'moi' ? 'solid' : ''}" data-status="moi">Adjugé à moi</button>
-          <button class="btn ${u.status === 'autre' ? 'solid' : ''}" data-status="autre">Parti ailleurs</button>
+          <button class="btn ${u.status === 'autre' ? 'solid' : ''}" data-status="autre">Adjugé à un autre</button>
         </div>
       </div>
 
@@ -416,6 +416,22 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     if (next) { live.n = next.n; renderLive(); }
   }
 
+  // Budget de la vente : ce qui est « Adjugé à moi », frais compris.
+  const costOf = l => (Number(l.u.bid) || l.adj || 0) * (1 + feeRate());
+  const spent = () => lots.filter(l => l.u.status === 'moi').reduce((t, l) => t + costOf(l), 0);
+  const cap = () => Number((store.budgets || {})[sale.code]) || null;
+
+  function renderBudget() {
+    const max = cap(), used = spent(), left = max == null ? null : max - used;
+    const n = lots.filter(l => l.u.status === 'moi').length, input = $('#liveCap');
+    if (document.activeElement !== input) input.value = max ?? '';
+    $('#liveSpent').textContent = `${eur(used)}${n ? ` (${n} lot${n > 1 ? 's' : ''})` : ''}`;
+    $('#liveLeft').textContent = left == null ? '—' : eur(left);
+    $('#liveLeftBox').classList.toggle('bad', left != null && left < 0);
+    $('#liveMeter').style.width = max ? Math.min(100, used / max * 100) + '%' : '0';
+    $('#liveMeter').classList.toggle('over', left != null && left < 0);
+  }
+
   function renderLive() {
     const l = liveLot();
     if (!l) return;
@@ -435,16 +451,19 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     $('#liveBody').innerHTML = `
       <button class="live-photo" data-zoomlot title="Agrandir et voir toutes les photos">${photo}</button>
       <div class="live-info">
-        <p class="live-lot">Lot ${esc(l.n)} <span class="badge">${esc(l.category)}</span>${l.review ? ' <span class="badge alert">À vérifier</span>' : ''}${l.u.status === 'moi' ? ' <span class="badge">Adjugé à moi</span>' : ''}</p>
+        <p class="live-lot">Lot ${esc(l.n)} <span class="badge">${esc(l.category)}</span>${l.review ? ' <span class="badge alert">À vérifier</span>' : ''}${l.u.status === 'moi' ? ` <span class="badge won">Adjugé à moi · ${eur(Number(l.u.bid) || l.adj || 0)}</span>` : l.u.status === 'autre' ? ' <span class="badge">Adjugé à un autre</span>' : ''}</p>
         <h2>${esc(l.title)}</h2>
         <p class="desc">${esc(l.desc)}</p>
         <p class="live-start">Départ (estimation basse) <b>${eur(l.estMin)}</b>${l.adj != null ? ` · Adjugé <b>${eur(l.adj)}</b>` : ''} · Or estimé <b>${gr(l.weight.mid)}</b> · Fonte <b>${eur(l.fonte || null)}</b></p>
         <div id="liveVerdict" aria-live="polite"></div>
         <label class="live-bid"><span>Enchère en cours (hors frais)</span><input id="liveBid" type="number" inputmode="numeric" min="0" step="10" value="${live.bids[l.n]}"></label>
         <div class="bids">${[10, 20, 50, 100, -10, -20, -50, -100].map(v => `<button data-add="${v}">${v > 0 ? '+' : '−'}${Math.abs(v)}</button>`).join('')}</div>
+        <div class="live-result">
+          <button class="btn mine ${l.u.status === 'moi' ? 'solid' : ''}" data-status="moi" aria-pressed="${l.u.status === 'moi'}">${l.u.status === 'moi' ? '✓ À moi (annuler)' : 'Adjugé à moi'}</button>
+          <button class="btn ${l.u.status === 'autre' ? 'solid' : ''}" data-status="autre" aria-pressed="${l.u.status === 'autre'}">${l.u.status === 'autre' ? '✓ À un autre (annuler)' : 'Adjugé à un autre'}</button>
+        </div>
         <div id="liveFigures"></div>
         <div class="actions">
-          <button class="btn ${l.u.status === 'moi' ? 'solid' : ''}" data-status="moi">Adjugé à moi</button>
           <button class="btn ${l.u.fav ? 'solid' : ''}" data-fav>${l.u.fav ? '★ Favori' : '☆ Favori'}</button>
           <button class="btn" data-zoomlot>Fiche complète</button>
         </div>
@@ -459,7 +478,12 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     if (!l || !input) return;
     const bid = Math.max(0, Number(input.value) || 0), total = bid * (1 + feeRate());
     live.bids[l.n] = bid;
-    const v = verdictFor(l, bid), gain = l.fonte ? l.fonte - total : null;
+    let v = verdictFor(l, bid);
+    const gain = l.fonte ? l.fonte - total : null;
+    renderBudget();
+    const left = cap() == null ? null : cap() - spent();
+    if (l.u.status !== 'moi' && l.u.status !== 'autre' && left != null && total > left)
+      v = { state: 'stop', label: 'Dépasse votre budget restant', detail: `Reste ${eur(left)}, ce lot coûterait ${eur(total)}` };
     $('#liveVerdict').innerHTML = `<div class="price-box ${v.state}"><span>${v.label}</span><b>${eur(bid)}</b><small>${v.detail}</small></div>`;
     $('#liveFigures').innerHTML = `<div class="big">
       <div><span>Avec frais</span><b>${eur(total)}</b></div>
@@ -854,7 +878,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     try {
       const data = JSON.parse(await e.target.files[0].text());
       if (!data || typeof data.lots !== 'object') throw new Error('format');
-      store = { lots: Object.assign({}, store.lots, data.lots), settings: Object.assign({}, store.settings, data.settings), sites: [...new Map([].concat(store.sites || [], data.sites || []).map(x => [x.url, x])).values()] };
+      store = { lots: Object.assign({}, store.lots, data.lots), budgets: Object.assign({}, store.budgets, data.budgets),settings: Object.assign({}, store.settings, data.settings), sites: [...new Map([].concat(store.sites || [], data.sites || []).map(x => [x.url, x])).values()] };
       save(); renderPrices(); if (sale) refresh(); closeModals();
     } catch (err) { alert('Ce fichier n’est pas une sauvegarde du Carnet.'); }
   });
@@ -905,12 +929,25 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       renderLive();
     }
   });
+  $('#liveCap').addEventListener('input', e => {
+    (store.budgets = store.budgets || {})[sale.code] = Number(e.target.value) || undefined;
+    save(); updateLive();
+  });
+  // Balayage sur toute la fiche : vers la gauche = lot suivant, vers la droite = précédent.
   let swipe = null;
-  $('#liveBody').addEventListener('touchstart', e => { swipe = e.target.closest('.live-photo') && e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
-  $('#liveBody').addEventListener('touchend', e => {
-    if (swipe == null) return;
-    const d = e.changedTouches[0].clientX - swipe;
-    if (Math.abs(d) > 60) liveStep(d < 0 ? 1 : -1);
+  $('#liveScroll').addEventListener('touchstart', e => {
+    swipe = e.touches.length === 1 && !e.target.closest('input, select') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  $('#liveScroll').addEventListener('touchcancel', () => { swipe = null; });
+  $('#liveScroll').addEventListener('touchend', e => {
+    if (!swipe) return;
+    const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    e.preventDefault();
+    const before = live.n;
+    liveStep(dx < 0 ? 1 : -1);
+    if (live.n !== before) $('#liveBody').animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
   });
 
   document.addEventListener('keydown', e => {
