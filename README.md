@@ -55,6 +55,10 @@ Une connexion Internet reste nécessaire. Sur iPhone, l'application installée g
 
 ## Mode Live
 
+- Sur téléphone, balayer vers la gauche pour le lot suivant, vers la droite pour le précédent.
+- « Adjugé à moi » enregistre le montant affiché ; « Adjugé à un autre » note que le lot est parti. Toucher à nouveau pour annuler.
+- Saisir le « Budget max » de la vente : la dépense (frais compris) et le reste se mettent à jour.
+
 Bouton « Mode Live » : les lots dans l'ordre de la vente, avec Précédent / Suivant (ou flèches du clavier) et un champ « Lot n° ».
 Saisissez l'enchère en cours : le cadre est vert (rentable), ambre (limite) ou rouge (non rentable).
 

@@ -62,6 +62,12 @@
       <label class="check"><input type="checkbox" id="liveFav"> Favoris seuls</label>
       <button id="liveClose" class="btn">Quitter</button>
     </div>
+    <div id="liveBudget" class="live-budget">
+      <label>Budget max <input id="liveCap" type="number" inputmode="numeric" min="0" step="100" placeholder="à saisir"> €</label>
+      <span>Dépensé <b id="liveSpent"></b></span>
+      <span id="liveLeftBox">Reste <b id="liveLeft"></b></span>
+      <i class="meter" aria-hidden="true"><i id="liveMeter"></i></i>
+    </div>
     <div id="liveScroll" class="live-scroll"><div id="liveBody" class="live-body"></div></div>
     <div class="live-nav">
       <button id="livePrev" class="btn">‹ Précédent</button>
