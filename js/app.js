@@ -437,8 +437,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   function openLive() {
     const list = liveList().length ? liveList() : lots.slice().sort(SORTS.lot);
     if (!list.length) return;
-    const last = (store.livePos || {})[sale.code];
-    live.n = (list.find(l => String(l.n) === String(last)) || list[0]).n;
+    live.n = list[0].n;
     live.bids = {};
     $('#live').hidden = false;
     document.body.style.overflow = 'hidden';
@@ -477,8 +476,6 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   function renderLive() {
     const l = liveLot();
     if (!l) return;
-    (store.livePos = store.livePos || {})[sale.code] = l.n;
-    save();
     const list = liveList(), i = list.findIndex(x => x.n === l.n), s = settings();
     if (live.bids[l.n] == null) live.bids[l.n] = l.u.bid ?? l.estMin ?? 0;
     $('#liveFav').checked = !!store.liveFav;
