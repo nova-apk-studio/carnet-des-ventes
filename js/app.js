@@ -26,7 +26,17 @@
   /* ---------- calculs ---------- */
   const goldPrice = k => Number(settings().gold[k]) || prices.gold[k] || 0;
   const feeRate = () => { const s = settings(); return (Number(s.fees) + (s.live ? Number(s.liveFee) : 0)) / 100; };
-  const gramPrice = (g, bullion) => bullion ? goldPrice(24) * g.fineness / 999 : goldPrice(g.karat) * g.fineness / Engine.NOMINAL[g.karat];
+  // Cours propre d'une pièce ou d'un lingot (le plus bas des deux sites), ramené au gramme.
+  function coinQuote(g) {
+    const coins = prices.coins || {};
+    if (g.coin === 'lingot') {
+      const bars = Object.keys(coins).filter(k => k.startsWith('lingot:')).map(k => ({ w: Number(k.slice(7)), q: coins[k] })).sort((a, b) => a.w - b.w);
+      const bar = bars.filter(x => x.w <= g.unit * 1.05).pop() || bars[0];
+      return bar ? Object.assign({ perGram: bar.q.price / bar.w }, bar.q) : null;
+    }
+    return coins[g.coin] ? Object.assign({ perGram: coins[g.coin].price / g.unit }, coins[g.coin]) : null;
+  }
+  const gramPrice = (g, bullion) => g.coin && coinQuote(g) ? coinQuote(g).perGram : bullion ? goldPrice(24) * g.fineness / 999 : goldPrice(g.karat) * g.fineness / Engine.NOMINAL[g.karat];
   const keyOf = lot => sale.code + ':' + lot.n;
   const userOf = lot => store.lots[keyOf(lot)] || {};
 
@@ -201,7 +211,7 @@
     if (!l) return;
     const a = l.a, u = l.u;
     const pos = shown.findIndex(x => x.n === l.n);
-    const rows = l.gold.map(g => `<tr><td>Or ${g.karat}K <small>(${g.fineness} ‰)</small></td><td>${esc(g.source)}</td><td class="r">${nf(g.mid, 2)} g</td></tr>`).join('') +
+    const rows = l.gold.map(g => `<tr><td>Or ${g.karat}K <small>(${g.fineness} ‰)</small></td><td>${esc(g.source)}${g.coin && coinQuote(g) ? `<br><small>Cours pièce/lingot : ${nf(coinQuote(g).price, 2)} € (${esc(SITE_NAMES[coinQuote(g).source] || coinQuote(g).source)}, le plus bas)</small>` : ''}</td><td class="r">${nf(g.mid, 2)} g</td></tr>`).join('') +
       (a.platinum ? `<tr><td>Platine ${a.platinum.fineness} ‰</td><td>Estimation</td><td class="r">${nf(a.platinum.grams, 2)} g</td></tr>` : '') +
       (a.silver ? `<tr><td>Argent ${a.silver.fineness} ‰</td><td>Estimation</td><td class="r">${nf(a.silver.grams, 2)} g</td></tr>` : '');
     const ded = a.deductions.filter(d => d.mid > 0).map(d => `<tr><td>${esc(d.label)}<br><small>${esc(d.note)}</small></td><td class="r">− ${nf(d.mid, 2)} g<br><small>${nf(d.lo, 1)} à ${nf(d.hi, 1)}</small></td></tr>`).join('');
@@ -365,7 +375,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     const rate = nf(feeRate() * 100, 1), margin = Number(settings().margin) || 0;
     const items = [
       ['Or estimé', 'Poids d’or calculé à partir du texte du catalogue : poids brut moins pierres, perles et pièces non précieuses. Ce n’est pas une pesée.'],
-      ['Valeur de fonte', `Ce que rapporterait le métal revendu au cours de rachat du jour (changevivienne.com).${l.fonte ? ` Ici : ${eur(l.fonte)}, et ${eur(l.fonteLo)} dans l’hypothèse prudente (poids bas).` : ''}`],
+      ['Valeur de fonte', `Ce que rapporterait le métal revendu au cours de rachat du jour (changevivienne.com). Pour les pièces et lingots, leur cours propre, le plus bas entre Change Vivienne et Acheter-Or-Argent.${l.fonte ? ` Ici : ${eur(l.fonte)}, et ${eur(l.fonteLo)} dans l’hypothèse prudente (poids bas).` : ''}`],
       ['Avec frais', `Votre mise augmentée des frais acheteur (${rate} %). C’est ce que vous paierez.`],
       ['Au gramme', 'Coût avec frais divisé par l’or estimé.'],
       ['Fonte − coût', 'Valeur de fonte moins le coût avec frais. Positif : le métal vaut plus que ce que vous payez.'],
@@ -624,6 +634,37 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     return found;
   }
 
+  const SITE_NAMES = { changevivienne: 'Change Vivienne', 'acheter-or-argent': 'Acheter-Or-Argent' };
+  const coinName = key => {
+    const [type, v] = key.split(':');
+    if (type === 'lingot') return 'Lingot ' + nf(Number(v), Number(v) % 1 ? 1 : 0) + ' g';
+    if (type === 'souverain') return v === '1' ? 'Souverain' : '1/2 souverain';
+    if (type === 'krugerrand') return 'Krugerrand';
+    return `${v} ${{ franc: 'francs', lire: 'lires', ducat: 'ducat(s)', dollar: 'dollars', peso: 'pesos', mark: 'marks', florin: 'florins', rouble: 'roubles' }[type] || type}`;
+  };
+  function coinTable() {
+    const coins = prices.coins || {}, keys = Object.keys(coins).sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+    if (!keys.length) return '';
+    return `<details class="section"><summary>Cours des pièces et lingots (le plus bas des deux sites)</summary><table><thead><tr><th>Pièce</th><th class="r">Rachat retenu</th><th>Source</th></tr></thead><tbody>${keys.map(k => `<tr><td>${esc(coinName(k))}</td><td class="r">${nf(coins[k].price, 2)} €</td><td>${esc(SITE_NAMES[coins[k].source] || coins[k].source)}${Object.keys(coins[k].quotes).length < 2 ? ' (seul à le coter)' : ''}</td></tr>`).join('')}</tbody></table></details>`;
+  }
+
+  function readPaste() {
+    const text = $('#ratePaste').value.trim();
+    rates.text = text;
+    if (/^(https?:\/\/|www\.)\S+$/i.test(text)) {
+      rates.text = '';
+      if (/changevivienne/i.test(text)) {
+        rates.found = Object.assign({}, prices.gold);
+        return redrawRates('Ce site est déjà relevé automatiquement : ses derniers cours sont dans les cases ci-dessous.');
+      }
+      return redrawRates('Un lien ne suffit pas : le navigateur interdit à l’application de lire un autre site. Ouvrez-le (bouton 1), faites Ctrl+A puis Ctrl+C, et collez ici.');
+    }
+    const found = readRates(text), n = Object.keys(found).length;
+    rates.found = found;
+    const far = KARATS.filter(k => found[k] && prices.gold[k] && Math.abs(found[k] / prices.gold[k] - 1) > .25);
+    redrawRates(!n ? 'Aucun tarif reconnu : saisissez-les à la main dans les cases.' : far.length ? `${n} tarif(s) lu(s). Vérifiez ${far.map(k => k + 'K').join(', ')} : très différent du cours automatique.` : `${n} tarif(s) lu(s) : comparez avec le site avant de valider.`);
+  }
+
   function ratesSection() {
     const s = settings(), sites = allSites(), site = sites[rates.site] || sites[0];
     const forced = KARATS.some(k => s.gold[k]);
@@ -634,13 +675,14 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       <div class="actions"><button class="btn ${!rates.semi && !forced ? 'solid' : ''}" data-rates="auto">Mise à jour automatique</button>
         <button class="btn ${rates.semi ? 'solid' : ''}" data-rates="semi">Semi-automatique</button></div>
       <p><small>${now}</small></p>
-      ${rates.message ? `<p class="verdict" role="status">${esc(rates.message)}</p>` : ''}
+      ${rates.message && !rates.semi ? `<p class="verdict" role="status">${esc(rates.message)}</p>` : ''}
       ${rates.semi ? `
       <div class="form">
         <label class="wide">Site de rachat<select id="rateSite">${sites.map((x, i) => `<option value="${i}" ${x === site ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
         <div class="wide actions"><a class="btn" href="${esc(site.url)}" target="_blank" rel="noopener noreferrer">1. Ouvrir le site</a>${rates.site >= SITES.length ? '<button class="btn" type="button" data-rates="remove">Retirer ce site</button>' : ''}</div>
-        <label class="wide">2. Sur le site : tout sélectionner (Ctrl+A), copier (Ctrl+C), puis coller ici<textarea id="ratePaste" rows="3"></textarea></label>
+        <label class="wide">2. Sur le site : tout sélectionner (Ctrl+A), copier (Ctrl+C), puis coller ici le <b>contenu de la page</b> (pas son lien)<textarea id="ratePaste" rows="3">${esc(rates.text || '')}</textarea></label>
         <div class="wide actions"><button class="btn" type="button" data-rates="read">3. Lire les tarifs</button></div>
+        ${rates.message ? `<p class="wide warn" role="status">${esc(rates.message)}</p>` : ''}
         ${KARATS.map(k => `<label>Or ${k}K (€/g)<input id="rate${k}" type="number" min="0" step="0.01" value="${rates.found[k] ?? ''}" placeholder="${nf(prices.gold[k], 2)}"></label>`).join('')}
         <div class="wide actions"><button class="btn solid" type="button" data-rates="apply">4. Utiliser ces cours</button></div>
       </div>
@@ -651,6 +693,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
           <div class="wide actions"><button class="btn" type="button" data-rates="add">Ajouter à la liste</button></div>
         </div>
       </details>` : ''}
+      ${coinTable()}
     </div>`;
   }
 
@@ -664,7 +707,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   async function ratesAction(action) {
     rates.message = '';
     if (action === 'auto') {
-      rates.semi = false; rates.found = {};
+      rates.semi = false; rates.found = {}; rates.text = '';
       store.settings = Object.assign({}, store.settings, { gold: {}, goldSource: undefined });
       let message = 'Cours automatiques à jour.';
       try { [index, prices] = await Promise.all([getJson('data/index.json'), getJson('data/prices.json')]); }
@@ -673,12 +716,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       return redrawRates(message);
     }
     if (action === 'semi') { rates.semi = !rates.semi; return redrawRates(); }
-    if (action === 'read') {
-      const found = readRates($('#ratePaste').value), n = Object.keys(found).length;
-      rates.found = found;
-      const far = KARATS.filter(k => found[k] && prices.gold[k] && Math.abs(found[k] / prices.gold[k] - 1) > .25);
-      return redrawRates(!n ? 'Aucun tarif reconnu : saisissez-les à la main dans les cases.' : far.length ? `${n} tarif(s) lu(s). Vérifiez ${far.map(k => k + 'K').join(', ')} : très différent du cours automatique.` : `${n} tarif(s) lu(s) : comparez avec le site avant de valider.`);
-    }
+    if (action === 'read') return readPaste();
     if (action === 'apply') {
       const gold = {};
       KARATS.forEach(k => { const v = Number($('#rate' + k).value); if (v > 0) gold[k] = v; });
@@ -809,8 +847,9 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     if (e.target.closest('[data-csv]')) exportCsv();
     if (e.target.closest('[data-export]')) download('carnet_des_ventes_mes_donnees.json', JSON.stringify(store, null, 1), 'application/json');
   });
+  $('#panel').addEventListener('paste', e => { if (e.target.id === 'ratePaste') setTimeout(readPaste); });
   $('#panel').addEventListener('change', async e => {
-    if (e.target.id === 'rateSite') { rates.site = Number(e.target.value); rates.found = {}; return redrawRates(); }
+    if (e.target.id === 'rateSite') { rates.site = Number(e.target.value); rates.found = {}; rates.text = ''; return redrawRates(); }
     if (e.target.id !== 'importFile' || !e.target.files[0]) return;
     try {
       const data = JSON.parse(await e.target.files[0].text());

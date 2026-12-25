@@ -351,9 +351,9 @@
     else if (met.silver) result.category = 'Argent';
 
     let gross = w.gross;
-    const addGold = (fineness, lo, mid, hi, source) => {
+    const addGold = (fineness, lo, mid, hi, source, coin) => {
       if (hi <= 0) return;
-      result.gold.push({ karat: karatOf(fineness), fineness, lo: round(Math.max(0, lo)), mid: round(Math.max(0, mid)), hi: round(Math.max(0, hi)), source });
+      result.gold.push({ karat: karatOf(fineness), fineness, lo: round(Math.max(0, lo)), mid: round(Math.max(0, mid)), hi: round(Math.max(0, hi)), source, ...coin });
     };
 
     /* ---- pièces et lingots : poids officiels ---- */
@@ -361,7 +361,7 @@
       const table = goldCoins.reduce((s, c) => s + c.count * c.weight, 0);
       if (!gross) gross = result.gross = round(coins.reduce((s, c) => s + c.count * c.weight, 0));
       const factor = result.category === 'Bullion' && table > 0 && gross < table ? gross / table : 1;
-      for (const c of goldCoins) addGold(round(c.fineness * 1000, 0), c.count * c.weight * factor * .995, c.count * c.weight * factor, c.count * c.weight * factor, c.count + ' × ' + c.face + ' ' + c.type + ' (' + c.weight + ' g)');
+      for (const c of goldCoins) addGold(round(c.fineness * 1000, 0), c.count * c.weight * factor * .995, c.count * c.weight * factor, c.count * c.weight * factor, c.count + ' × ' + c.face + ' ' + c.type + ' (' + c.weight + ' g)', { coin: c.type + ':' + c.face, unit: c.weight });
       const silverG = coins.filter(c => c.metal === 'argent').reduce((s, c) => s + c.count * c.weight, 0);
       if (/\bargent\b/.test(t)) result.silver = { fineness: met.silver ? met.silver.fineness : 900, grams: round(result.category === 'Argent' ? gross : Math.max(silverG, gross - table)) };
       const expected = coins.reduce((s, c) => s + c.count * c.weight, 0);
@@ -373,7 +373,7 @@
       if (!expected) reasons.push('Pièces non reconnues');
     } else if (result.category === 'Bullion') {
       const f = gold[0].fineness;
-      addGold(f, gross, gross, gross, 'Lingot : poids catalogue');
+      addGold(f, gross, gross, gross, 'Lingot : poids catalogue', { coin: 'lingot', unit: gross });
     } else if (karats.length || goldCoins.length) {
       if (!gross) reasons.push('Poids absent du catalogue');
       else {
