@@ -53,9 +53,21 @@ Ouvrir le site en ligne, puis :
 
 Une connexion Internet reste nécessaire. Sur iPhone, l'application installée garde ses saisies à part de Safari.
 
+## Montres, joaillerie, maroquinerie
+
+Le robot suit aussi ces ventes, et garde les deux dernières ventes passées de chaque type comme références de prix.
+
+Pour ces objets, la mise maximale vient du marché :
+1. le « prix de revente constaté » saisi sur la fiche, moins les frais de revente (Réglages, 15 % par défaut), votre marge et les frais acheteur ;
+2. sinon, la médiane des adjudications comparables (même marque, modèle, type et métal), moins votre marge.
+
+Sans l'un ni l'autre, le lot est « À estimer au marché ». Les liens Chrono24, eBay et Vestiaire Collective aident à relever le prix ; l'application ne lit pas ces sites elle-même.
+
 ## Mode Live
 
 - Sur téléphone, balayer vers la gauche pour le lot suivant, vers la droite pour le précédent.
+- Le montant se saisit directement dans le cadre coloré, ou avec les boutons ±10 à ±1000.
+- Le bouton « retour » du téléphone ferme l'écran ouvert (fiche, puis mode Live).
 - « Adjugé à moi » enregistre le montant affiché ; « Adjugé à un autre » note que le lot est parti. Toucher à nouveau pour annuler.
 - Saisir le « Budget max » de la vente : la dépense (frais compris) et le reste se mettent à jour.
 
