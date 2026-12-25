@@ -192,8 +192,13 @@
     // Perles : masse d'une sphère de nacre (2,7 g/cm³)
     if (/perles?\b/.test(t.replace(/semences? de perles?/g, '')) && !/perles? (rainurees?|d'or|en or|metal)/.test(t)) {
       const dm = /perles?[^.;]{0,70}?(\d+(?:[.,]\d+)?)(?: ?(?:a|-) ?(\d+(?:[.,]\d+)?))? ?mm/.exec(t) || /diam[^)]{0,12}?(\d+(?:[.,]\d+)?)(?: ?(?:a|-) ?(\d+(?:[.,]\d+)?))? ?mm/.exec(t);
-      const d = dm ? (num(dm[1]) + num(dm[2] || dm[1])) / 2 : /petites perles/.test(t) ? 4 : 7;
-      const one = Math.PI / 6 * Math.pow(d / 10, 3) * 2.7;
+      // grosses perles souvent cotées en cm : on exige le mot « diam » pour ne pas prendre une longueur
+      const cm = /perles?[^.;]{0,50}?diam[^.;)]{0,20}?(\d+(?: ?[.,] ?\d+)?) ?cm/.exec(t);
+      const cmValue = cm ? num(cm[1].replace(/ /g, '')) : 0;
+      const bigPearl = cmValue >= .5 && cmValue <= 2.2 ? cmValue * 10 : 0;
+      const d = bigPearl || (dm ? (num(dm[1]) + num(dm[2] || dm[1])) / 2 : /petites perles/.test(t) ? 4 : 7);
+      // une perle mabé est une demi-perle
+      const one = Math.PI / 6 * Math.pow(d / 10, 3) * 2.7 * (/mabe/.test(t) ? .55 : 1);
       let count = 1;
       const nb = /(\d{1,3}|deux|trois|quatre|cinq) perles?/.exec(t);
       if (nb) count = NUMBERS[nb[1]] || num(nb[1]);
@@ -203,7 +208,7 @@
       else if (pair) count = 2;
       else if (/perles/.test(t)) count = 3;
       const w = Math.min(one * count, (gross || 99) * .96);
-      add('Perle(s) : ' + count + ' × ' + round(d, 1) + ' mm', w * .85, w, w * 1.1, dm ? 'Calcul : diamètre du catalogue' : 'Estimation : diamètre supposé');
+      add('Perle(s) : ' + count + ' × ' + round(d, 1) + ' mm', w * .85, w, w * 1.1, dm || bigPearl ? 'Calcul : diamètre du catalogue' : 'Estimation : diamètre supposé');
     }
     if (/semences? de perle/.test(t)) add('Semences de perle', .1, .2, .5, 'Estimation');
 
