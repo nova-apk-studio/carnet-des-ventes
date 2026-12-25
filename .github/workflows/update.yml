@@ -1,0 +1,52 @@
+name: Mise a jour des ventes
+
+on:
+  schedule:
+    - cron: '17 4 * * *'        # chaque matin (heure UTC)
+  workflow_dispatch:
+    inputs:
+      sales:
+        description: 'Code(s) de vente a forcer (ex. 270107000), sinon laisser vide'
+        required: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: carnet
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collecte des ventes et des cours
+        if: github.event_name != 'push'
+        shell: pwsh
+        env:
+          SALES: ${{ inputs.sales }}
+        run: ./scripts/update.ps1 -Sales "$env:SALES"
+
+      - name: Enregistrer les donnees
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "carnet-robot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Donnees du $(date -u +%F)" && git pull --rebase && git push)
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4
