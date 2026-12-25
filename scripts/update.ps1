@@ -62,6 +62,82 @@ function Save-Json($obj, [string]$path) {
     [IO.File]::WriteAllText($path, (ConvertTo-Json -InputObject $obj -Depth 8 -Compress), $utf8)
 }
 
+# ---------------------------------------------------------------- pieces et lingots d'or
+# Cle commune aux deux sites : "franc:20", "souverain:1", "lingot:100"...
+function Get-CoinKey([string]$name) {
+    $n = [Net.WebUtility]::HtmlDecode($name).Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', ''
+    $n = ($n.ToLowerInvariant() -replace '\s+', ' ').Trim()
+    if ($n -match 'argent|platine|plaquette|combibar|epargn') { return $null }
+    if ($n -match '^lingot(?:in)? (?:or )?(\d[\d ]*(?:[.,]\d+)?) ?(kg|g|oz|once)\b') {
+        $w = [double]($matches[1].Replace(' ', '').Replace(',', '.'))
+        if ($matches[2] -eq 'kg') { $w *= 1000 } elseif ($matches[2] -ne 'g') { $w *= 31.1 }
+        return "lingot:$w"
+    }
+    if ($n -match '^union latine') { return 'franc:20' }
+    if ($n -match '^(5|10|20|40|50|100) ?(?:fr|francs?)\b') { return "franc:$($matches[1])" }
+    if ($n -match '^1/2 souverain') { return 'souverain:0.5' }
+    if ($n -match '^souverain') { return 'souverain:1' }
+    if ($n -match '^(1|4) ducats?\b') { return "ducat:$($matches[1])" }
+    if ($n -match '^(5|10|20) ?(?:\$|dollars?)') { return "dollar:$($matches[1])" }
+    if ($n -match '^(20|40) lire') { return "lire:$($matches[1])" }
+    if ($n -match '^50 pesos') { return 'peso:50' }
+    if ($n -match '^(10|20) marks?\b') { return "mark:$($matches[1])" }
+    if ($n -match '^10 florins') { return 'florin:10' }
+    if ($n -match '^5 roubles') { return 'rouble:5' }
+    if ($n -match '^(1 oz )?krugerrand') { return 'krugerrand:1' }
+    return $null
+}
+
+function Add-CoinQuote($table, [string]$site, [string]$name, [string]$price) {
+    $key = Get-CoinKey $name
+    $value = ConvertTo-Amount ([Net.WebUtility]::HtmlDecode($price))
+    if (-not $key -or -not $value) { return }
+    if (-not $table.ContainsKey($key)) { $table[$key] = @{} }
+    # plusieurs variantes d'une meme piece : on garde la moins chere
+    if (-not $table[$key].ContainsKey($site) -or $value -lt $table[$key][$site]) { $table[$key][$site] = $value }
+}
+
+function Get-CoinPrices([double]$gold24) {
+    $table = @{}
+    foreach ($page in 'pieces-d-or-d-investissement', 'pieces-d-or-modernes', 'lingots-lingotins') {
+        $html = Get-Page "https://changevivienne.com/or/$page"
+        if (-not $html) { continue }
+        foreach ($row in @($html -split 'class="cv-table-row"' | Select-Object -Skip 1)) {
+            $name = [regex]::Match($row, 'class="cv-product-name"[^>]*>\s*([^<]+?)\s*<').Groups[1].Value
+            $price = [regex]::Match($row, 'class="cv-price-sell"[^>]*>\s*([^<]+?)\s*<').Groups[1].Value
+            Add-CoinQuote $table 'changevivienne' $name $price
+        }
+    }
+    $html = Get-Page 'https://www.acheter-or-argent.fr/tableau-interactif-achat-vente/'
+    if ($html) {
+        foreach ($row in @($html -split '<tr data-cherche="' | Select-Object -Skip 1)) {
+            if (-not ($row -split '"')[0].Contains('(or)')) { continue }
+            $name = [regex]::Match($row, 'class="aoa-tav-lien"[^>]*>\s*([^<]+?)\s*<').Groups[1].Value
+            $price = [regex]::Match($row, 'data-rachat="[^"]*"[^>]*>\s*([^<]+?)\s*<').Groups[1].Value
+            Add-CoinQuote $table 'acheter-or-argent' $name $price
+        }
+    }
+    # Poids d'or fin attendu, pour ecarter une valeur aberrante
+    $fine = @{ 'franc:5' = 1.45; 'franc:10' = 2.9; 'franc:20' = 5.81; 'franc:40' = 11.61; 'franc:50' = 14.52; 'franc:100' = 29.03
+        'souverain:1' = 7.32; 'souverain:0.5' = 3.66; 'ducat:1' = 3.44; 'ducat:4' = 13.76; 'dollar:5' = 7.52; 'dollar:10' = 15.05; 'dollar:20' = 30.09
+        'lire:20' = 5.81; 'lire:40' = 11.61; 'peso:50' = 37.5; 'mark:10' = 3.58; 'mark:20' = 7.17; 'florin:10' = 6.06; 'rouble:5' = 3.87; 'krugerrand:1' = 31.1 }
+    $coins = [ordered]@{}
+    foreach ($key in @($table.Keys | Sort-Object)) {
+        $grams = if ($key -like 'lingot:*') { [double]$key.Substring(7) } else { $fine[$key] }
+        if (-not $grams) { continue }
+        $quotes = [ordered]@{}
+        foreach ($site in @($table[$key].Keys | Sort-Object)) {
+            $ratio = $table[$key][$site] / ($grams * $gold24)
+            if ($ratio -gt 0.85 -and $ratio -lt 1.4) { $quotes[$site] = $table[$key][$site] }
+        }
+        if ($quotes.Count) {
+            $min = ($quotes.Values | Measure-Object -Minimum).Minimum
+            $coins[$key] = [ordered]@{ price = $min; source = @($quotes.Keys | Where-Object { $quotes[$_] -eq $min })[0]; quotes = $quotes }
+        }
+    }
+    return $coins
+}
+
 # ---------------------------------------------------------------- cours de rachat
 function Update-Prices {
     $path = Join-Path $dataDir 'prices.json'
@@ -84,11 +160,14 @@ function Update-Prices {
     $m = [regex]::Match($text, "Argent\s*:\s*([\d\.]+)\s*$euro\s*/\s*kg")
     if ($m.Success) { $silver = [Math]::Round((ConvertTo-Amount $m.Groups[1].Value) / 1000, 3) }
     elseif ($old) { $silver = $old.silver }
+    $coins = Get-CoinPrices $gold['24']
+    if (-not $coins.Count) { Write-Warning 'Cours des pieces indisponibles : anciens cours conserves.'; if ($old) { $coins = $old.coins } }
     Save-Json ([ordered]@{
         updated = (Get-Date).ToUniversalTime().ToString('s') + 'Z'
         source  = 'changevivienne.com/rachat-bijoux'
         gold    = $gold
         silver  = $silver
+        coins   = $coins
     }) $path
     Write-Host "Cours : 18K = $($gold['18']) EUR/g"
 }
