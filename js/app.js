@@ -274,14 +274,17 @@
 
       <details class="section" ${l.review ? 'open' : ''}>
         <summary>Relecture par Claude ou ChatGPT</summary>
-        <p><small>La question est préparée et copiée. Si la zone de saisie est vide, collez-la (Ctrl+V), et ajoutez une photo en la faisant glisser.</small></p>
+        <p><small><b>1.</b> Touchez un assistant : la question ci-dessous est copiée et le site s’ouvre. Dans sa zone de saisie, collez (Ctrl+V, ou appui long puis « Coller ») et envoyez.</small></p>
         <div class="actions">
           <button class="btn" data-ai="claudeApp">Claude (application)</button>
           <button class="btn" data-ai="claude">Claude (web)</button>
           <button class="btn" data-ai="chatgpt">ChatGPT (web)</button>
         </div>
+        <textarea id="aiQuestion" rows="4" readonly style="width:100%" aria-label="Question préparée">${esc(aiPrompt(l))}</textarea>
+        <div class="actions"><button class="btn" data-ai="copy">Copier la question</button></div>
         <p><small>ChatGPT s’utilise sans compte ; Claude demande un compte gratuit.</small></p>
-        <textarea id="aiAnswer" rows="3" style="width:100%" placeholder="Collez ici la réponse complète"></textarea>
+        <p><small><b>2.</b> Quand il a répondu, copiez <b>sa réponse</b>, puis collez-la ici :</small></p>
+        <textarea id="aiAnswer" rows="3" style="width:100%" placeholder="Réponse de l’assistant (avec la ligne RESULTAT)"></textarea>
         <div class="actions"><button class="btn" data-ai-apply>Reporter dans la correction</button></div>
         <p id="aiStatus" class="verdict" role="status"></p>
       </details>
@@ -333,29 +336,55 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   function askAi(target) {
     const text = aiPrompt(currentLot()), q = encodeURIComponent(text);
     const copied = copyText(text);
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
     if (target === 'claudeApp') location.href = 'claude://claude.ai/new?q=' + q;
-    else window.open((target === 'claude' ? 'https://claude.ai/new?q=' : 'https://chatgpt.com/?q=') + q, '_blank', 'noopener');
-    $('#aiStatus').textContent = (copied ? 'Question copiée. ' : '') + (target === 'claudeApp' ? 'Si rien ne s’ouvre, utilisez « Claude (web) ».' : '');
+    else if (target !== 'copy') window.open((target === 'claude' ? 'https://claude.ai/new?q=' : 'https://chatgpt.com/?q=') + q, '_blank', 'noopener');
+    if (!copied) $('#aiQuestion').select();
+    $('#aiStatus').textContent = (copied ? 'Question copiée. ' : 'Copie impossible : la question est sélectionnée, copiez-la à la main. ') + (target === 'claudeApp' ? 'Si rien ne s’ouvre, utilisez « Claude (web) ».' : '');
+  }
+
+  // Retrouve le bloc { … } de la réponse, même sur plusieurs lignes ou dans un encadré de code.
+  function readAnswer(raw) {
+    const text = raw.replace(/[“”«»]/g, '"').replace(/\u00a0/g, ' ');
+    let best = null;
+    for (let i = text.indexOf('{'); i >= 0; i = text.indexOf('{', i + 1)) {
+      let depth = 0, j = i;
+      for (; j < text.length; j++) {
+        if (text[j] === '{') depth++;
+        else if (text[j] === '}' && !--depth) break;
+      }
+      if (depth) continue;
+      try {
+        const data = JSON.parse(text.slice(i, j + 1).replace(/,\s*([}\]])/g, '$1'));
+        if (data && typeof data.or === 'object') best = data;   // la dernière réponse l'emporte
+      } catch (e) { /* bloc suivant */ }
+    }
+    return best;
   }
 
   // La réponse collée ne fait que préremplir le formulaire : rien n'est enregistré sans votre accord.
   function applyAi() {
-    const status = $('#aiStatus');
-    const found = /RESULTAT\s*:?\s*`*\s*(\{[^\n]*\})/i.exec($('#aiAnswer').value.replace(/[“”]/g, '"'));
-    let data;
-    try { data = JSON.parse(found[1]); } catch (e) { status.textContent = 'Ligne « RESULTAT {…} » introuvable ou illisible dans la réponse.'; return; }
-    const form = $('#editForm');
-    let filled = 0;
+    const status = $('#aiStatus'), raw = $('#aiAnswer').value;
+    const say = (html, ok) => {
+      status.className = ok ? 'verdict' : 'warn';
+      status.innerHTML = html;
+      status.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    if (!raw.trim()) return say('La case est vide : collez d’abord la réponse de l’assistant.');
+    if (raw.includes('Tu es expert en bijoux')) return say('Vous avez collé la question. Copiez plutôt la <b>réponse</b> de Claude ou ChatGPT (bouton « Copier » sous sa réponse).');
+    const data = readAnswer(raw);
+    if (!data) return say('Je ne trouve pas la ligne « RESULTAT {…} » dans ce texte. Copiez toute la réponse, ou demandez à l’assistant : « Termine par la ligne RESULTAT au format demandé ».');
+    const form = $('#editForm'), found = [];
     KARATS.forEach(k => {
-      const v = Number(String((data.or || {})[k] ?? '').replace(',', '.'));
+      const v = Number(String(data.or[k] ?? '').replace(',', '.'));
       form['w' + k].value = v > 0 && v < 5000 ? v : '';
-      if (form['w' + k].value) filled++;
+      if (form['w' + k].value) found.push(`or ${k}K : <b>${nf(v, 2)} g</b>`);
     });
+    if (!found.length) return say('La réponse ne donne aucun poids d’or : il n’y a rien à reporter.');
     if (Engine.CATEGORIES.includes(data.categorie)) form.category.value = data.categorie;
     if (data.commentaire) form.note.value = [form.note.value, 'Relecture IA : ' + String(data.commentaire).slice(0, 300)].filter(Boolean).join('\n');
     form.closest('details').open = true;
-    status.textContent = filled ? 'Formulaire prérempli : vérifiez puis « Enregistrer ».' : 'Aucun poids d’or dans la réponse.';
-    form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    say(`Lu dans la réponse : ${found.join(', ')}.<br>L’application estimait ${gr(currentLot().weight.mid)}.<br><button class="btn solid" type="submit" form="editForm">Enregistrer ces poids</button>`, true);
   }
 
   function marketSection(l) {
@@ -527,7 +556,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     $('#liveVerdict').className = `price-box ${v.state}`;
     $('#liveLabel').innerHTML = v.label;
     $('#liveDetail').innerHTML = v.detail;
-    input.style.width = Math.max(2, input.value.length) + 1 + 'ch';
+    input.style.width = Math.max(2, input.value.length) + .2 + 'ch';
     $('#liveFigures').innerHTML = `<div class="big">
       <div><span>Avec frais</span><b>${eur(total)}</b></div>
       <div><span>Au gramme</span><b>${l.weight.mid ? nf(total / l.weight.mid, 1) + ' €' : '—'}</b></div>
