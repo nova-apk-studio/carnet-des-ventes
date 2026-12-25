@@ -5,7 +5,8 @@
   'use strict';
 
   const CATEGORIES = ['Or 9K', 'Or 14K', 'Or 18K', 'Or 22K', 'Or 24K', 'Argent',
-    'Platine 85%', 'Platine 95%', 'Sans or', 'Mix', 'Bullion'];
+    'Platine 85%', 'Platine 95%', 'Sans or', 'Mix', 'Bullion', 'Montres', 'Haute joaillerie', 'Maroquinerie & luxe'];
+  const LUXURY = ['Montres', 'Haute joaillerie', 'Maroquinerie & luxe'];
 
   // Poids (g) et titre des monnaies courantes
   const COINS = {
@@ -310,7 +311,23 @@
     return r;
   }
 
-  function analyze(lot) {
+  // Famille « objet de marque » : elle prime sur le métal pour le classement (le poids d'or reste calculé).
+  function familyOf(lot, saleTitle, r) {
+    const sale = norm(saleTitle), t = norm((lot.desc || '') === 'NUL' ? lot.title : (lot.desc || lot.title));
+    if (/lots? d ?' ?or/.test(sale)) return null;
+    if (/horlog|montre/.test(sale) || r.article === 'watch') return 'Montres';
+    if (/joaill/.test(sale)) return 'Haute joaillerie';
+    if (/hermes|vuitton|chanel|maroquin/.test(sale) || /^.{0,50}\b(sac|pochette|portefeuille)\b/.test(t)) return 'Maroquinerie & luxe';
+    return null;
+  }
+
+  function analyze(lot, saleTitle) {
+    const r = analyzeLot(lot), family = familyOf(lot, saleTitle, r);
+    if (family) r.category = family;
+    return r;
+  }
+
+  function analyzeLot(lot) {
     const t = norm((lot.desc || '') === 'NUL' ? '' : (lot.desc || lot.title));
     const composed = analyzeComposition(t);
     if (composed) return composed;
@@ -511,7 +528,7 @@
     if (r.review && !r.reasons.length) r.reasons.push('Les méthodes de calcul divergent');
   }
 
-  const Engine = { analyze, CATEGORIES, karatOf, NOMINAL };
+  const Engine = { analyze, CATEGORIES, LUXURY, karatOf, NOMINAL };
   if (typeof module !== 'undefined') module.exports = Engine;
   else root.Engine = Engine;
 })(this);

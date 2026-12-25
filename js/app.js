@@ -11,7 +11,7 @@
   const KARATS = [9, 14, 18, 22, 24];
   const KEY = 'carnet-ventes-v1';
 
-  const DEFAULTS = { fees: 18, live: false, liveFee: 1.2, margin: 0, maxG: '', budgetMode: 'auto', plat85: 41.45, plat95: 46.33, gold: {} };
+  const DEFAULTS = { fees: 18, live: false, liveFee: 1.2, margin: 0, maxG: '', budgetMode: 'auto', resaleFee: 15, plat85: 41.45, plat95: 46.33, gold: {} };
   let store = { lots: {}, settings: {} };
   try { store = Object.assign(store, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { console.warn(e); }
   const settings = () => Object.assign({}, DEFAULTS, store.settings);
@@ -20,7 +20,7 @@
     catch (e) { alert('Impossible d’enregistrer dans ce navigateur : exportez vos données.'); }
   };
 
-  let prices = { gold: {}, silver: 0 }, index = { sales: [] }, sale = null, lots = [], shown = [];
+  let prices = { gold: {}, silver: 0 }, index = { sales: [] }, sale = null, lots = [], shown = [], refs = [];
   const state = { cat: '', current: null, photo: 0 };
 
   /* ---------- calculs ---------- */
@@ -41,7 +41,7 @@
   const userOf = lot => store.lots[keyOf(lot)] || {};
 
   function compute(lot) {
-    const a = Engine.analyze(lot), u = userOf(lot), s = settings();
+    const a = Engine.analyze(lot, sale.title), u = userOf(lot), s = settings();
     const category = u.category || a.category;
     let gold = a.gold, confidence = a.confidence, review = a.review;
     if (u.weights) {
@@ -66,12 +66,19 @@
     const maxG = Number(u.maxG || s.maxG) || null;
     const maxManual = maxG && weight.mid ? maxG * weight.mid / (1 + feeRate()) : null;
     const manual = s.budgetMode === 'manuel' && maxManual != null;
+    // Objets de marque : la référence est le marché (votre prix de revente, sinon les adjudications comparables).
+    const luxury = Engine.LUXURY.includes(category), sig = luxury ? Market.signature(lot) : null;
+    const comps = sig ? Market.compare(sig, refs, keyOf(lot)) : null;
+    const resale = luxury && Number(u.market) || null;
+    const maxMarket = resale ? resale * (1 - s.resaleFee / 100) * (1 - s.margin / 100) / (1 + feeRate())
+      : comps ? comps.median * (1 - s.margin / 100) : null;
+    const best = luxury && maxMarket != null ? maxMarket : maxAuto;
     return Object.assign({}, lot, {
-      maxG, maxManual, manual, limit: manual ? maxManual : maxAuto,
+      maxG, maxManual, manual, limit: manual ? maxManual : best, luxury, sig, comps, resale, maxMarket,
       a, u, category, gold, weight, confidence, review, fonte, fonteLo, start,
       perg: start && weight.mid ? start / weight.mid : null,
       deal: start && fonte ? fonte / start - 1 : null,
-      maxBid: maxAuto,
+      maxBid: best,
       order: Engine.CATEGORIES.indexOf(category),
       number: parseInt(String(lot.n).replace(/^\D+/, ''), 10) || 0
     });
@@ -100,6 +107,17 @@
     renderPrices();
     const wanted = new URLSearchParams(location.hash.slice(1)).get('vente');
     await loadSale(sales.some(s => s.code === wanted) ? wanted : next && next.code);
+    loadReferences();
+  }
+
+  // Adjudications des ventes passées : base de comparaison des objets de marque.
+  async function loadReferences() {
+    const today = new Date().toISOString().slice(0, 10);
+    const past = index.sales.filter(s => s.date < today).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 12);
+    const files = await Promise.all(past.map(s => getJson('data/sales/' + s.code + '.json').catch(() => null)));
+    refs = files.filter(Boolean).flatMap(f => [].concat(f.lots || []).filter(l => l.adj && l.title !== 'NUL')
+      .map(l => ({ id: f.code + ':' + l.n, adj: l.adj, date: f.date, n: l.n, title: l.title, url: l.url, sig: Market.signature(l) })));
+    if (sale && refs.length) refresh();
   }
 
   const fmtDate = d => d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Date inconnue';
@@ -235,6 +253,7 @@
         ${l.review && a.reasons.length ? `<p class="warn">À vérifier : ${a.reasons.map(esc).join(' · ')}</p>` : ''}
       </div>
 
+      ${marketSection(l)}
       <div class="section">
         <h3>Simulateur d’enchère</h3>
         <label class="field"><span>Mise (hors frais)</span><input id="bid" type="number" min="0" step="10" value="${u.bid ?? l.adj ?? l.estMin ?? 0}"></label>
@@ -339,6 +358,19 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     form.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
+  function marketSection(l) {
+    if (!l.luxury) return '';
+    const c = l.comps;
+    return `<div class="section"><h3>Prix du marché</h3>
+      ${c ? `<p>${c.n} objet${c.n > 1 ? 's' : ''} comparable${c.n > 1 ? 's' : ''} adjugé${c.n > 1 ? 's' : ''} : médiane <b>${eur(c.median)}</b> (de ${eur(c.lo)} à ${eur(c.hi)}), hors frais.${c.n < 3 ? ' <span class="badge alert">Peu de références</span>' : ''}</p>
+        <table><tbody>${c.list.slice(0, 6).map(r => `<tr><td><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(fmtDate(r.date))} · lot ${esc(r.n)}</a><br><small>${esc(r.title)}</small></td><td class="r">${eur(r.adj)}</td></tr>`).join('')}</tbody></table>`
+        : '<p><small>Aucune adjudication comparable (même marque, modèle, type et métal) dans les ventes relevées.</small></p>'}
+      <form id="marketForm" class="form"><label class="wide">Prix de revente constaté (€)<input name="market" type="number" min="0" step="10" value="${l.resale ?? ''}" placeholder="votre relevé"></label>
+        <div class="wide actions"><button class="btn solid" type="submit">Enregistrer le prix</button></div></form>
+      <div class="actions">${Market.links(l.sig, l.title).map(([name, url]) => `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`).join('')}</div>
+      <p><small>Vérifiez l’état, les accessoires (boîte, papiers) et l’authenticité : ils changent fortement le prix.</small></p></div>`;
+  }
+
   function updateBid() {
     const l = currentLot(), input = $('#bid');
     if (!l || !input) return;
@@ -363,6 +395,16 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
       if (bid > l.maxManual) return { state: 'stop', label: 'Au-dessus de votre budget', detail: budget };
       if (fonte && total > fonte) return { state: 'warn', label: 'Dans le budget, mais au-dessus de la fonte', detail: budget };
       return { state: 'ok', label: 'Dans votre budget', detail: budget };
+    }
+    if (l.luxury) {
+      if (l.maxMarket == null) return fonte && total <= fonte
+        ? { state: 'ok', label: 'Sous la valeur de fonte', detail: `Fonte ${eur(fonte)}` }
+        : { state: 'none', label: 'À estimer au marché', detail: 'Saisissez le prix de revente sur la fiche.' };
+      const ref = l.resale ? 'Selon votre prix de revente' : `${l.comps.n} adjudication${l.comps.n > 1 ? 's' : ''} comparable${l.comps.n > 1 ? 's' : ''}`;
+      const detail = `Mise max. marché ${eur(l.maxMarket)} · ${ref}`;
+      if (bid > l.maxMarket) return { state: 'stop', label: 'Au-dessus du marché', detail };
+      if (bid > l.maxMarket * .9) return { state: 'warn', label: 'Proche de la limite', detail };
+      return { state: 'ok', label: 'Sous le prix du marché', detail };
     }
     if (!fonte) return { state: 'none', label: 'Pas de valeur au poids', detail: 'Ce lot se juge à l’œil : pierres, montre, signature.' };
     const limit = `Mise max. conseillée ${eur(l.maxBid)}`;
@@ -455,9 +497,9 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
         <h2>${esc(l.title)}</h2>
         <p class="desc">${esc(l.desc)}</p>
         <p class="live-start">Départ (estimation basse) <b>${eur(l.estMin)}</b>${l.adj != null ? ` · Adjugé <b>${eur(l.adj)}</b>` : ''} · Or estimé <b>${gr(l.weight.mid)}</b> · Fonte <b>${eur(l.fonte || null)}</b></p>
-        <div id="liveVerdict" aria-live="polite"></div>
-        <label class="live-bid"><span>Enchère en cours (hors frais)</span><input id="liveBid" type="number" inputmode="numeric" min="0" step="10" value="${live.bids[l.n]}"></label>
-        <div class="bids">${[10, 20, 50, 100, -10, -20, -50, -100].map(v => `<button data-add="${v}">${v > 0 ? '+' : '−'}${Math.abs(v)}</button>`).join('')}</div>
+        <label class="live-cap" for="liveBid">Enchère en cours (hors frais)</label>
+        <div id="liveVerdict" class="price-box"><span id="liveLabel" aria-live="polite"></span><b><input id="liveBid" type="number" inputmode="numeric" min="0" step="10" value="${live.bids[l.n]}"> €</b><small id="liveDetail"></small></div>
+        <div class="bids">${[10, 20, 50, 100, 1000, -10, -20, -50, -100, -1000].map(v => `<button data-add="${v}">${v > 0 ? '+' : '−'}${Math.abs(v)}</button>`).join('')}</div>
         <div class="live-result">
           <button class="btn mine ${l.u.status === 'moi' ? 'solid' : ''}" data-status="moi" aria-pressed="${l.u.status === 'moi'}">${l.u.status === 'moi' ? '✓ À moi (annuler)' : 'Adjugé à moi'}</button>
           <button class="btn ${l.u.status === 'autre' ? 'solid' : ''}" data-status="autre" aria-pressed="${l.u.status === 'autre'}">${l.u.status === 'autre' ? '✓ À un autre (annuler)' : 'Adjugé à un autre'}</button>
@@ -484,12 +526,16 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     const left = cap() == null ? null : cap() - spent();
     if (l.u.status !== 'moi' && l.u.status !== 'autre' && left != null && total > left)
       v = { state: 'stop', label: 'Dépasse votre budget restant', detail: `Reste ${eur(left)}, ce lot coûterait ${eur(total)}` };
-    $('#liveVerdict').innerHTML = `<div class="price-box ${v.state}"><span>${v.label}</span><b>${eur(bid)}</b><small>${v.detail}</small></div>`;
+    // Le champ de saisie est dans le cadre coloré : on ne le recrée pas, pour ne pas perdre le clavier.
+    $('#liveVerdict').className = `price-box ${v.state}`;
+    $('#liveLabel').innerHTML = v.label;
+    $('#liveDetail').innerHTML = v.detail;
+    input.style.width = Math.max(2, input.value.length) + 1 + 'ch';
     $('#liveFigures').innerHTML = `<div class="big">
       <div><span>Avec frais</span><b>${eur(total)}</b></div>
       <div><span>Au gramme</span><b>${l.weight.mid ? nf(total / l.weight.mid, 1) + ' €' : '—'}</b></div>
       <div><span>Fonte − coût</span><b class="${gain > 0 ? 'good' : 'bad'}">${gain == null ? '—' : (gain > 0 ? '+' : '') + eur(gain)}</b></div>
-      <div class="${l.manual ? '' : 'active'}"><span>Mise max. auto</span><b>${eur(l.maxBid)}</b></div>
+      <div><span>Mise max. auto</span><b>${eur(l.maxBid)}</b></div>
       <div class="${l.manual ? 'active' : ''}"><span>Mise max. budget</span><b>${eur(l.maxManual)}</b></div></div>
       ${s_noBudget(l)}`;
   }
@@ -775,7 +821,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
         ${f('fees', 'Frais acheteur (%)', s.fees)}${f('liveFee', 'Frais live (%)', s.liveFee)}
         <label>Enchère en live ?<select name="live"><option value="">Non</option><option value="1" ${s.live ? 'selected' : ''}>Oui</option></select></label>
         <label>Mise max. utilisée<select name="budgetMode"><option value="auto">Automatique</option><option value="manuel" ${s.budgetMode === 'manuel' ? 'selected' : ''}>Mon budget</option></select></label>
-        ${f('margin', 'Ma marge souhaitée (%)', s.margin)}${f('maxG', 'Mon budget max (€/g)', s.maxG)}
+        ${f('resaleFee', 'Frais de revente (%)', s.resaleFee)}${f('margin', 'Ma marge souhaitée (%)', s.margin)}${f('maxG', 'Mon budget max (€/g)', s.maxG)}
         ${KARATS.map(k => f('g' + k, `Cours or ${k}K forcé (€/g)`, s.gold[k], nf(prices.gold[k], 2))).join('')}
         ${f('plat85', 'Platine 85 % (€/g)', s.plat85)}${f('plat95', 'Platine 95 % (€/g)', s.plat95)}
         <div class="wide actions"><button class="btn solid" type="submit">Enregistrer</button></div>
@@ -858,6 +904,10 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   $('#lotModal').addEventListener('input', e => { if (e.target.id === 'bid') updateBid(); });
   $('#lotModal').addEventListener('submit', e => {
     e.preventDefault();
+    if (e.target.id === 'marketForm') {
+      patchUser({ market: Number(new FormData(e.target).get('market')) || undefined });
+      return renderLot(false);
+    }
     const d = new FormData(e.target), weights = {};
     let any = false;
     KARATS.forEach(k => { const v = d.get('w' + k); if (v !== '' && v != null) { weights[k] = Number(v); any = true; } });
@@ -885,7 +935,7 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   $('#panel').addEventListener('submit', e => {
     e.preventDefault();
     const d = new FormData(e.target), s = { gold: {} };
-    ['fees', 'liveFee', 'margin', 'maxG', 'plat85', 'plat95'].forEach(k => { if (d.get(k) !== '') s[k] = Number(d.get(k)); });
+    ['fees', 'liveFee', 'margin', 'maxG', 'plat85', 'plat95', 'resaleFee'].forEach(k => { if (d.get(k) !== '') s[k] = Number(d.get(k)); });
     KARATS.forEach(k => { if (d.get('g' + k)) s.gold[k] = Number(d.get('g' + k)); });
     s.live = !!d.get('live');
     s.budgetMode = d.get('budgetMode');
@@ -936,7 +986,8 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
   // Balayage sur toute la fiche : vers la gauche = lot suivant, vers la droite = précédent.
   let swipe = null;
   $('#liveScroll').addEventListener('touchstart', e => {
-    swipe = e.touches.length === 1 && !e.target.closest('input, select') ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    // un champ en cours de saisie garde ses gestes ; sinon on peut balayer depuis le cadre du prix
+    swipe = e.touches.length === 1 && !(e.target.matches('input') && e.target === document.activeElement) ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
   }, { passive: true });
   $('#liveScroll').addEventListener('touchcancel', () => { swipe = null; });
   $('#liveScroll').addEventListener('touchend', e => {
@@ -948,6 +999,24 @@ où "or" donne le poids d'or en grammes par titre (9, 14, 18, 22, 24).`;
     const before = live.n;
     liveStep(dx < 0 ? 1 : -1);
     if (live.n !== before) $('#liveBody').animate([{ transform: `translateX(${dx < 0 ? 40 : -40}px)`, opacity: .3 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+  });
+
+  /* Bouton « retour » du téléphone : chaque écran ouvert (mode Live, fiche, panneau) ajoute une étape
+     à l'historique ; « retour » ferme l'écran du dessus au lieu de quitter l'application. */
+  let depth = 0;
+  const layers = () => (liveOpen() ? 1 : 0) + ($('#lotModal').hidden && $('#panel').hidden ? 0 : 1);
+  function syncHistory() {
+    const n = layers();
+    while (depth < n) history.pushState({ layer: ++depth }, '');
+    if (depth > n) { const back = depth - n; depth = n; history.go(-back); }
+  }
+  const watcher = new MutationObserver(syncHistory);
+  ['#live', '#lotModal', '#panel'].forEach(s => watcher.observe($(s), { attributes: true, attributeFilter: ['hidden'] }));
+  window.addEventListener('popstate', e => {
+    depth = (e.state && e.state.layer) || 0;
+    if (layers() > depth && !($('#lotModal').hidden && $('#panel').hidden)) closeModals();
+    if (layers() > depth && liveOpen()) closeLive();
+    syncHistory();
   });
 
   document.addEventListener('keydown', e => {
